@@ -1,0 +1,36 @@
+plugins {
+    id "fabric-loom"
+}
+
+description = "Minecraft 1.21.4とゲームロジックを接続するFabricプラットフォーム"
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.minecraft_version}+build.8:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    implementation project(":event-core")
+    implementation project(":games:shared-survival-reunion")
+
+    // 共通基盤とゲーム実装は配布JARへ明示的に同梱する。
+    // Fabric APIは参加者のCurseForgeプロファイルから導入するため同梱しない。
+    include project(":event-core")
+    include project(":games:shared-survival-reunion")
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    inputs.property "fabric_api_version", project.fabric_api_version
+
+    filesMatching("fabric.mod.json") {
+        expand(
+                version: project.version,
+                minecraft_version: project.minecraft_version,
+                loader_version: project.loader_version,
+                fabric_api_version: project.fabric_api_version
+        )
+    }
+}

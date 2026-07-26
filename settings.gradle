@@ -1,0 +1,43 @@
+pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            // Fabric Mavenにはプラグインマーカーがないため、実体モジュールへ解決する。
+            if (requested.id.id == "fabric-loom" && requested.version != null) {
+                useModule("net.fabricmc:fabric-loom:${requested.version}")
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            name = "Fabric"
+            url = uri("https://maven.fabricmc.net/")
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    // Loomが開発用の再マッピングリポジトリを追加するため、プロジェクト側を許可する。
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        maven {
+            name = "Fabric"
+            url = uri("https://maven.fabricmc.net/")
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = "minecraft_suifu_event"
+
+include(":event-core")
+project(":event-core").projectDir = file("modules/event-core")
+
+include(":games:shared-survival-reunion")
+project(":games:shared-survival-reunion").projectDir =
+        file("modules/games/shared-survival-reunion")
+
+include(":fabric-platform")
+project(":fabric-platform").projectDir = file("modules/fabric-platform")

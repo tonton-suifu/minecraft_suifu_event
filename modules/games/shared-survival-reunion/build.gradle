@@ -1,0 +1,5 @@
+description = "共有サバイバル合流ゲームのルール実装"
+
+dependencies {
+    api project(":event-core")
+}

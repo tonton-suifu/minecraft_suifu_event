@@ -1,0 +1,18 @@
+.gradle/
+build/
+**/build/
+run/
+*.log
+.idea/
+*.iml
+.vscode/
+
+# サーバー運用データは公開しない
+world/
+world_nether/
+world_the_end/
+server.properties
+ops.json
+whitelist.json
+banned-*.json
+.gradle-bootstrap/
