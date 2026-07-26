@@ -20,6 +20,8 @@ class GameSessionTest {
                 "COUNTDOWN->WAITING",
                 "COUNTDOWN->RUNNING",
                 "RUNNING->FINISHED",
+                "RECOVERING->RUNNING",
+                "RECOVERING->WAITING",
                 "FINISHED->WAITING"
         );
 
@@ -89,5 +91,44 @@ class GameSessionTest {
     @DisplayName("自動採番した試合IDは試合ごとに異なる")
     void createsUniqueSessionIds() {
         assertNotEquals(new GameSession().id(), new GameSession().id());
+    }
+
+    @Test
+    @DisplayName("保存済み試合を復旧待機状態で構築して再開できる")
+    void restoresSessionInRecoveringStateAndResumes() {
+        GameSessionId id = new GameSessionId(UUID.randomUUID());
+
+        GameSession restored = GameSession.restoreForRecovery(id);
+
+        assertEquals(id, restored.id());
+        assertEquals(GameState.RECOVERING, restored.state());
+        restored.transitionTo(GameState.RUNNING);
+        assertEquals(GameState.RUNNING, restored.state());
+    }
+
+    @Test
+    @DisplayName("復旧待機状態からリセットして通常の待機状態へ戻せる")
+    void resetsRecoveringSessionToWaiting() {
+        GameSession restored = GameSession.restoreForRecovery(
+                new GameSessionId(UUID.randomUUID())
+        );
+
+        restored.transitionTo(GameState.WAITING);
+
+        assertEquals(GameState.WAITING, restored.state());
+    }
+
+    @Test
+    @DisplayName("復旧待機状態から許可されていない状態へ遷移できない")
+    void rejectsInvalidRecoveryTransition() {
+        GameSession restored = GameSession.restoreForRecovery(
+                new GameSessionId(UUID.randomUUID())
+        );
+
+        assertThrows(
+                StateTransitionException.class,
+                () -> restored.transitionTo(GameState.FINISHED)
+        );
+        assertEquals(GameState.RECOVERING, restored.state());
     }
 }

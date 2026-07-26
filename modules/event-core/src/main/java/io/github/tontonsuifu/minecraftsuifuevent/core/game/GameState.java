@@ -12,6 +12,7 @@ public enum GameState {
     WAITING,
     COUNTDOWN,
     RUNNING,
+    RECOVERING,
     FINISHED;
 
     private static final Set<Transition> ALLOWED_TRANSITIONS = Set.of(
@@ -19,6 +20,8 @@ public enum GameState {
             new Transition(COUNTDOWN, WAITING),
             new Transition(COUNTDOWN, RUNNING),
             new Transition(RUNNING, FINISHED),
+            new Transition(RECOVERING, RUNNING),
+            new Transition(RECOVERING, WAITING),
             new Transition(FINISHED, WAITING)
     );
 
