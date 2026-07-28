@@ -154,6 +154,11 @@ public final class LobbyCommandCoordinator {
                 + " / 参加者 " + lobby.participantCount() + "人";
     }
 
+    /** 次の試合用設定を変更できる開始前ロビーかを返します。 */
+    public synchronized boolean isWaitingForParticipants() {
+        return lobby.state() == LobbyState.WAITING;
+    }
+
     /** 管理者表示用の変更不能な参加者一覧を返す。 */
     public synchronized List<Participant> participants() {
         return lobby.participants();

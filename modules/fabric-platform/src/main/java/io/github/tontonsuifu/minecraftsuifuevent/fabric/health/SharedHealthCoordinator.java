@@ -2,6 +2,7 @@ package io.github.tontonsuifu.minecraftsuifuevent.fabric.health;
 
 import io.github.tontonsuifu.minecraftsuifuevent.core.participant.ParticipantId;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.group.GroupRegistry;
+import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.group.GroupId;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.group.PlayerGroup;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.health.DeathConfirmation;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.health.DeathConfirmationResult;
@@ -15,6 +16,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -37,6 +40,8 @@ public final class SharedHealthCoordinator {
     private final GroupDeathHandler deathHandler;
     private final HealthSynchronizationGuard synchronizationGuard =
             new HealthSynchronizationGuard();
+    /** 同tick内に複数人が発生させた回復を、グループにつき1回へ集約します。 */
+    private final Map<GroupId, PendingHeal> pendingHeals = new LinkedHashMap<>();
 
     public SharedHealthCoordinator(
             MinecraftServer server,
@@ -90,14 +95,20 @@ public final class SharedHealthCoordinator {
                 return;
             }
 
-            HealthChangeOperation.Type type = difference < 0.0
-                    ? HealthChangeOperation.Type.DAMAGE
-                    : HealthChangeOperation.Type.HEAL;
+            if (difference > 0.0D) {
+                // 各メンバーの自然回復を即時に共有すると、2人組・3人組で回復速度が
+                // 人数倍になる。バニラが確定した回復量は同tick内で最大の1回だけ採用し、
+                // 一旦正本の値へ戻してからtick終端に全員へ配信する。
+                queueHeal(group, player.getUuid(), difference);
+                repairPlayer(player, before);
+                return;
+            }
+
             HealthUpdateResult result = shared.apply(new HealthChangeOperation(
                     UUID.randomUUID(),
                     before.revision(),
                     player.getUuid(),
-                    type,
+                    HealthChangeOperation.Type.DAMAGE,
                     Math.abs(difference)
             ));
             if (result.status() == HealthUpdateResult.Status.APPLIED) {
@@ -165,7 +176,45 @@ public final class SharedHealthCoordinator {
      */
     public void processEndServerTick() {
         assertMainThread();
+        flushQueuedHeals();
         deathHandler.processEndServerTick();
+    }
+
+    private void queueHeal(PlayerGroup group, UUID playerId, double amount) {
+        PendingHeal existing = pendingHeals.get(group.id());
+        if (existing == null || amount > existing.amount()) {
+            pendingHeals.put(group.id(), new PendingHeal(playerId, amount));
+        }
+    }
+
+    /**
+     * 各グループの同tick回復を1回だけ正本へ反映します。
+     *
+     * <p>バニラの回復イベントは複数プレイヤーへ発生し得るため、合計ではなく最大量を
+     * 使います。これにより自然回復・ポーション等がグループ人数倍になることを防ぎます。</p>
+     */
+    private void flushQueuedHeals() {
+        Map<GroupId, PendingHeal> queued = Map.copyOf(pendingHeals);
+        pendingHeals.clear();
+        for (Map.Entry<GroupId, PendingHeal> entry : queued.entrySet()) {
+            GroupId groupId = entry.getKey();
+            PendingHeal heal = entry.getValue();
+            SharedGroupHealth shared = healthRegistry.healthOf(groupId);
+            HealthSnapshot before = shared.snapshot();
+            if (before.death().isPresent()) {
+                continue;
+            }
+            HealthUpdateResult result = shared.apply(new HealthChangeOperation(
+                    UUID.randomUUID(),
+                    before.revision(),
+                    heal.playerId(),
+                    HealthChangeOperation.Type.HEAL,
+                    heal.amount()
+            ));
+            if (result.status() == HealthUpdateResult.Status.APPLIED) {
+                findGroupById(groupId).ifPresent(group -> broadcast(group, result.snapshot()));
+            }
+        }
     }
 
     private void broadcast(PlayerGroup group, HealthSnapshot snapshot) {
@@ -194,6 +243,10 @@ public final class SharedHealthCoordinator {
         return groups.findGroupByParticipant(ParticipantId.of(playerUuid));
     }
 
+    private Optional<PlayerGroup> findGroupById(GroupId groupId) {
+        return groups.groups().stream().filter(group -> group.id().equals(groupId)).findFirst();
+    }
+
     private Set<UUID> memberIds(PlayerGroup group) {
         Set<UUID> result = new LinkedHashSet<>();
         group.members().forEach(member -> result.add(member.id().value()));
@@ -215,6 +268,15 @@ public final class SharedHealthCoordinator {
             throw new IllegalStateException(
                     "共有体力操作はサーバーのメインスレッドで実行してください"
             );
+        }
+    }
+
+    private record PendingHeal(UUID playerId, double amount) {
+        private PendingHeal {
+            Objects.requireNonNull(playerId, "playerId");
+            if (!Double.isFinite(amount) || amount <= 0.0D) {
+                throw new IllegalArgumentException("amount must be finite and positive");
+            }
         }
     }
 }

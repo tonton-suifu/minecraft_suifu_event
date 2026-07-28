@@ -4,6 +4,7 @@ import io.github.tontonsuifu.minecraftsuifuevent.fabric.lobby.FabricLobbyCommand
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.RandomSafeSpawnLocator;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.SpawnSearchConfig;
 import net.minecraft.server.MinecraftServer;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.EventWorldBorderSettings;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.SharedSurvivalEventConfig;
 
 import java.util.Objects;
@@ -27,20 +28,20 @@ public final class SharedSurvivalStartBootstrap {
             NewGameRuntimeStarter runtimeStarter
     ) {
         Objects.requireNonNull(server, "server");
-        SharedSurvivalEventConfig eventConfig =
-                SharedSurvivalEventConfig.defaults();
+        EventWorldBorderSettings borderSettings =
+                EventWorldBorderSettings.forServer(server);
         FabricSharedSurvivalStartHandler handler =
                 new FabricSharedSurvivalStartHandler(
                         server,
                         new RandomSafeSpawnLocator(
                                 (player, groupId, transactionId) ->
                                         Optional.ofNullable(server.getOverworld()),
-                                eventConfig.spawnSearchConfig(),
+                                () -> borderSettings.currentConfig().spawnSearchConfig(),
                                 new Random()
                         ),
                         Objects.requireNonNull(runtimeStarter, "runtimeStarter"),
                         new Random(),
-                        eventConfig
+                        borderSettings::currentConfig
                 );
         FabricLobbyCommandRegistrar.installStartRequestHandler(handler);
         return handler;
