@@ -3,6 +3,7 @@ package io.github.tontonsuifu.minecraftsuifuevent.core.time;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * 注入された時計で試合の制限時間を計測する。
@@ -89,6 +90,38 @@ public final class GameTimer {
             expirationListener.run();
         }
         return expired;
+    }
+
+    /**
+     * 期限到達後の終了処理を試行し、成功した場合だけ通知済みにします。
+     *
+     * <p>永続化を伴う終了処理は失敗する可能性があります。処理中はチェックポイントへ
+     * 通知済み状態を含めるため一時的にフラグを立てますが、処理が {@code false} を返すか
+     * 例外を送出した場合は元へ戻し、次のtickで再試行できるようにします。</p>
+     *
+     * @param completion 期限到達時に実行する終了処理
+     * @return 期限到達済みかつ、終了処理が完了済みの場合はtrue
+     */
+    public synchronized boolean tryNotifyExpiration(BooleanSupplier completion) {
+        Objects.requireNonNull(completion, "completion");
+        if (!remaining().isZero()) {
+            return false;
+        }
+        if (expirationNotified) {
+            return true;
+        }
+
+        expirationNotified = true;
+        try {
+            if (completion.getAsBoolean()) {
+                return true;
+            }
+        } catch (RuntimeException | Error failure) {
+            expirationNotified = false;
+            throw failure;
+        }
+        expirationNotified = false;
+        return false;
     }
 
     /**

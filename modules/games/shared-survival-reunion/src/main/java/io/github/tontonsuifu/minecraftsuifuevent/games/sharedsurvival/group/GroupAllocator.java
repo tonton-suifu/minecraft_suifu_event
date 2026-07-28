@@ -12,13 +12,14 @@ import java.util.UUID;
 import java.util.random.RandomGenerator;
 
 /**
- * 10〜20人を2人組と3人組へランダム編成する。
+ * 2〜20人を2人組と3人組へランダム編成する。
  *
  * <p>乱数生成器を外から受け取ることで、同じ参加順とseedから同じ編成を再現できる。
  * 本番の乱数源とテスト用seedを同じロジックへ安全に差し替えるためである。</p>
  */
 public final class GroupAllocator {
-    public static final int MIN_PARTICIPANTS = 10;
+    /** 1人組を作らずに開始できる最小参加人数。 */
+    public static final int MIN_PARTICIPANTS = 2;
     public static final int MAX_PARTICIPANTS = 20;
 
     /**

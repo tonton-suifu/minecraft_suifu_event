@@ -13,6 +13,7 @@ import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.inventory.
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.inventory.InventoryCheckpoint;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.EscapeRankingEntry;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.SharedSurvivalCheckpoint;
+import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.SharedSurvivalCheckpointPhase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
@@ -50,10 +51,12 @@ import java.util.UUID;
  */
 public final class SharedSurvivalCheckpointNbtCodec
         implements CheckpointCodec<SharedSurvivalCheckpoint<ItemStack>> {
-    static final int FORMAT_VERSION = 1;
+    static final int FORMAT_VERSION = 2;
+    static final int LEGACY_FORMAT_VERSION = 1;
     static final int MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
     private static final String FORMAT_VERSION_KEY = "formatVersion";
+    private static final String PHASE_KEY = "phase";
     private static final String SESSION_ID_KEY = "sessionId";
     private static final String TIMER_KEY = "timer";
     private static final String DURATION_SECONDS_KEY = "durationSeconds";
@@ -100,6 +103,7 @@ public final class SharedSurvivalCheckpointNbtCodec
         Objects.requireNonNull(checkpoint, "checkpoint");
         NbtCompound root = new NbtCompound();
         root.putInt(FORMAT_VERSION_KEY, FORMAT_VERSION);
+        root.putString(PHASE_KEY, checkpoint.phase().name());
         root.putUuid(SESSION_ID_KEY, checkpoint.sessionId().value());
         root.put(TIMER_KEY, encodeTimer(checkpoint.timer()));
         root.put(PARTICIPANTS_KEY, encodeParticipants(checkpoint.participants()));
@@ -141,10 +145,11 @@ public final class SharedSurvivalCheckpointNbtCodec
         NbtCompound root = readRoot(payload);
         requireType(root, FORMAT_VERSION_KEY, NbtElement.INT_TYPE);
         int formatVersion = root.getInt(FORMAT_VERSION_KEY);
-        if (formatVersion != FORMAT_VERSION) {
+        if (formatVersion != LEGACY_FORMAT_VERSION && formatVersion != FORMAT_VERSION) {
             throw new CheckpointFormatException("未対応のformatVersionです: " + formatVersion);
         }
 
+        SharedSurvivalCheckpointPhase phase = decodePhase(root, formatVersion);
         GameSessionId sessionId = new GameSessionId(requireUuid(root, SESSION_ID_KEY));
         requireType(root, TIMER_KEY, NbtElement.COMPOUND_TYPE);
         GameTimerCheckpoint timer = decodeTimer(root.getCompound(TIMER_KEY));
@@ -160,6 +165,7 @@ public final class SharedSurvivalCheckpointNbtCodec
         try {
             // ここで参加者・所属・各グループ正本・順位の横断整合性を最終確認する。
             return new SharedSurvivalCheckpoint<>(
+                    phase,
                     sessionId,
                     timer,
                     participants,
@@ -172,6 +178,27 @@ public final class SharedSurvivalCheckpointNbtCodec
         } catch (RuntimeException exception) {
             throw new CheckpointFormatException(
                     "試合チェックポイントの横断整合性が壊れています",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * 旧形式には段階が存在しないため、進行中として扱って再開互換を維持します。
+     */
+    private static SharedSurvivalCheckpointPhase decodePhase(
+            NbtCompound root,
+            int formatVersion
+    ) {
+        if (formatVersion == LEGACY_FORMAT_VERSION) {
+            return SharedSurvivalCheckpointPhase.ACTIVE;
+        }
+        requireType(root, PHASE_KEY, NbtElement.STRING_TYPE);
+        try {
+            return SharedSurvivalCheckpointPhase.valueOf(root.getString(PHASE_KEY));
+        } catch (IllegalArgumentException exception) {
+            throw new CheckpointFormatException(
+                    "未対応のチェックポイントphaseです: " + root.getString(PHASE_KEY),
                     exception
             );
         }

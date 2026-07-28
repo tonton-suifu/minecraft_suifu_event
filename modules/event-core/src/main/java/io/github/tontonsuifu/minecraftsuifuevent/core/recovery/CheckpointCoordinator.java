@@ -78,6 +78,17 @@ public final class CheckpointCoordinator<T> implements AutoCloseable {
     }
 
     /**
+     * 次ラウンド開始前に永続化済みチェックポイントを削除します。
+     *
+     * @throws IllegalStateException コーディネーターが既に閉じられている場合
+     * @throws IOException 管理対象ファイルの一部でも削除できなかった場合
+     */
+    public synchronized void clear() throws IOException {
+        ensureOpen();
+        store.clear();
+    }
+
+    /**
      * 同期保存方式では未処理要求が存在しないため、呼び出し時点の完了境界だけを保証します。
      */
     public synchronized void flush() {

@@ -15,6 +15,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GameTimerTest {
 
     @Test
+    void expirationCompletionIsRetriedUntilItSucceeds() {
+        FakeClock clock = new FakeClock(Instant.parse("2026-07-26T00:00:00Z"));
+        GameTimer timer = new GameTimer(clock, Duration.ofSeconds(1), () -> { });
+        AtomicInteger attempts = new AtomicInteger();
+        timer.start();
+        clock.advance(Duration.ofSeconds(1));
+
+        assertFalse(timer.tryNotifyExpiration(() -> {
+            attempts.incrementAndGet();
+            return false;
+        }));
+        timer.pause();
+        assertFalse(timer.checkpoint().expirationNotified());
+        timer.resume();
+
+        assertTrue(timer.tryNotifyExpiration(() -> {
+            attempts.incrementAndGet();
+            return true;
+        }));
+        assertEquals(2, attempts.get());
+        timer.pause();
+        assertTrue(timer.checkpoint().expirationNotified());
+    }
+
+    @Test
     @DisplayName("90分直前では終了せず境界到達時に終了を一度だけ通知する")
     void expiresExactlyAtNinetyMinuteBoundaryOnce() {
         FakeClock clock = new FakeClock(Instant.parse("2026-07-26T00:00:00Z"));

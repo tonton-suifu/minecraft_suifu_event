@@ -29,6 +29,7 @@ import java.util.function.UnaryOperator;
  * {@link HealthCheckpoint} 内へ含まれます。</p>
  */
 public final class SharedSurvivalCheckpoint<T> {
+    private final SharedSurvivalCheckpointPhase phase;
     private final GameSessionId sessionId;
     private final GameTimerCheckpoint timer;
     private final List<Participant> participants;
@@ -48,6 +49,34 @@ public final class SharedSurvivalCheckpoint<T> {
             List<EscapeRankingEntry> escapeRanking,
             UnaryOperator<T> copier
     ) {
+        this(
+                SharedSurvivalCheckpointPhase.ACTIVE,
+                sessionId,
+                timer,
+                participants,
+                groups,
+                inventoryCheckpoints,
+                healthCheckpoints,
+                escapeRanking,
+                copier
+        );
+    }
+
+    /**
+     * 保存形式から試合段階を含むチェックポイントを復元します。
+     */
+    public SharedSurvivalCheckpoint(
+            SharedSurvivalCheckpointPhase phase,
+            GameSessionId sessionId,
+            GameTimerCheckpoint timer,
+            List<Participant> participants,
+            List<PlayerGroup> groups,
+            Map<GroupId, InventoryCheckpoint<T>> inventoryCheckpoints,
+            Map<GroupId, HealthCheckpoint> healthCheckpoints,
+            List<EscapeRankingEntry> escapeRanking,
+            UnaryOperator<T> copier
+    ) {
+        this.phase = Objects.requireNonNull(phase, "phase");
         this.sessionId = Objects.requireNonNull(sessionId, "sessionId");
         this.timer = Objects.requireNonNull(timer, "timer");
         this.copier = Objects.requireNonNull(copier, "copier");
@@ -61,6 +90,23 @@ public final class SharedSurvivalCheckpoint<T> {
                 Objects.requireNonNull(escapeRanking, "escapeRanking")
         );
         validateAggregate();
+    }
+
+    /**
+     * 内容を変えずに終了済み段階へ移した独立コピーを返します。
+     */
+    public SharedSurvivalCheckpoint<T> finishedCopy() {
+        return new SharedSurvivalCheckpoint<>(
+                SharedSurvivalCheckpointPhase.FINISHED,
+                sessionId,
+                timer,
+                participants,
+                groups,
+                inventoryCheckpoints,
+                healthCheckpoints,
+                escapeRanking,
+                copier
+        );
     }
 
     /** 稼働中の各正本から、整合性検証済みチェックポイントを取得します。 */
@@ -104,6 +150,10 @@ public final class SharedSurvivalCheckpoint<T> {
 
     public GameSessionId sessionId() {
         return sessionId;
+    }
+
+    public SharedSurvivalCheckpointPhase phase() {
+        return phase;
     }
 
     public GameTimerCheckpoint timer() {

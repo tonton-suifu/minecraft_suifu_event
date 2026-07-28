@@ -2,6 +2,8 @@ package io.github.tontonsuifu.minecraftsuifuevent.fabric.recovery;
 
 import io.github.tontonsuifu.minecraftsuifuevent.core.participant.ParticipantId;
 import io.github.tontonsuifu.minecraftsuifuevent.core.admin.AdminView;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.SharedSurvivalRuntimeContext;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.SharedSurvivalEventConfig;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.death.QueuedGroupDeathHandler;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.RandomSafeSpawnLocator;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.SpawnSearchConfig;
@@ -61,6 +63,26 @@ public final class SharedSurvivalRecoveryBootstrap {
                 .map(context -> new GroupAdminViewProvider(context.groups()).inspect());
     }
 
+    /** 実行中だけ公開される共有サバイバル正本を返します。 */
+    public static synchronized Optional<SharedSurvivalRuntimeContext> currentContext() {
+        if (bridge == null) {
+            return Optional.empty();
+        }
+        return bridge.current();
+    }
+
+    /** 終了保存成功後にゲーム用runtimeだけを解除します。 */
+    public static synchronized void deactivateFinishedRuntime(MinecraftServer server) {
+        if (boundServer == server && bridge != null) {
+            bridge.reset();
+        }
+    }
+
+    /** 次試合へのリセット時に古いruntime参照を確実に解除します。 */
+    public static synchronized void resetRuntime(MinecraftServer server) {
+        deactivateFinishedRuntime(server);
+    }
+
     private static synchronized void onServerStarted(MinecraftServer server) {
         if (bridge != null || boundServer != null) {
             throw new IllegalStateException(
@@ -81,7 +103,8 @@ public final class SharedSurvivalRecoveryBootstrap {
                                 // オーバーワールドのイベント範囲へ再配置します。
                                 (player, groupId, transactionId) ->
                                         Optional.ofNullable(server.getOverworld()),
-                                SpawnSearchConfig.defaults(),
+                                SharedSurvivalEventConfig.defaults()
+                                        .spawnSearchConfig(),
                                 new Random()
                         )
                 ),

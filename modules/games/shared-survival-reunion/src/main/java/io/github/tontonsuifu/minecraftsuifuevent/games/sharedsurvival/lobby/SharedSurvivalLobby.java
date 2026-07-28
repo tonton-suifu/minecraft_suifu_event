@@ -22,9 +22,13 @@ import java.util.random.RandomGenerator;
 public final class SharedSurvivalLobby {
     private final GroupAllocator groupAllocator;
     private final Map<ParticipantId, Participant> participantsById = new LinkedHashMap<>();
+    private final Object lobbyIdentity = new Object();
 
     private LobbyState state = LobbyState.WAITING;
     private GroupRegistry confirmedGroups;
+    private long participantRevision;
+    private long nextPlanSequence;
+    private long latestPlanSequence = -1L;
 
     /**
      * 標準のグループ割当器を使用する空のロビーを作成する。
@@ -51,6 +55,7 @@ public final class SharedSurvivalLobby {
             throw new IllegalArgumentException(
                     "同じUUIDの参加者は重複登録できません: " + participant.id().value());
         }
+        participantRevision++;
     }
 
     /**
@@ -63,7 +68,11 @@ public final class SharedSurvivalLobby {
     public synchronized boolean leave(ParticipantId participantId) {
         requireWaiting();
         Objects.requireNonNull(participantId, "participantId");
-        return participantsById.remove(participantId) != null;
+        if (participantsById.remove(participantId) == null) {
+            return false;
+        }
+        participantRevision++;
+        return true;
     }
 
     /**
@@ -94,26 +103,99 @@ public final class SharedSurvivalLobby {
     }
 
     /**
-     * 参加者を2人または3人のグループへ割り当て、ロビーを確定する。
+     * 参加者を2人または3人のグループへ仮割当し、開始計画を作成します。
      *
-     * <p>開始時点の参加人数が10〜20人でなければ確定しない。
-     * 実際の編成規則と1人グループの禁止は {@link GroupAllocator} に委譲する。</p>
+     * <p>この処理だけではロビーをロックしません。呼び出し側は安全地点探索などの
+     * 失敗し得る準備を終えた後、同じ計画を {@link #commitStart(SharedSurvivalStartPlan)}
+     * へ渡してください。新しい計画が正常に作成されると、それ以前の計画は失効します。</p>
+     *
+     * @param random グループのシャッフルに使う乱数生成器
+     * @return 参加者スナップショットと仮グループ台帳を保持する開始計画
+     * @throws IllegalStateException 既に確定済みの場合
+     * @throws IllegalArgumentException 参加人数が2〜20人でない場合
+     */
+    public synchronized SharedSurvivalStartPlan prepareStart(RandomGenerator random) {
+        requireWaiting();
+        Objects.requireNonNull(random, "random");
+
+        // 割当に失敗してもロビー状態と最新計画を変更せず、再試行できるようにします。
+        List<Participant> participantSnapshot = participants();
+        List<PlayerGroup> groups = groupAllocator.allocate(participantSnapshot, random);
+        GroupRegistry registry = new GroupRegistry(groups);
+        long planSequence = nextPlanSequence++;
+        SharedSurvivalStartPlan plan = new SharedSurvivalStartPlan(
+                lobbyIdentity,
+                participantRevision,
+                planSequence,
+                participantSnapshot,
+                registry
+        );
+        latestPlanSequence = planSequence;
+        return plan;
+    }
+
+    /**
+     * 準備済みの開始計画を正本として採用し、ロビーをロックします。
+     *
+     * <p>別ロビーの計画、最新でない計画、計画作成後に参加者が変化した計画は
+     * 拒否します。拒否された場合、ロビーは {@link LobbyState#WAITING} のままです。</p>
+     *
+     * @param plan {@link #prepareStart(RandomGenerator)} が返した最新の計画
+     * @return 計画内に保持されていたものと同一インスタンスのグループ正本
+     * @throws IllegalStateException ロビーが確定済み、または計画が失効している場合
+     * @throws IllegalArgumentException 別ロビーが生成した計画の場合
+     */
+    public synchronized GroupRegistry commitStart(SharedSurvivalStartPlan plan) {
+        Objects.requireNonNull(plan, "plan");
+        requireWaiting();
+        if (!plan.belongsTo(lobbyIdentity)) {
+            throw new IllegalArgumentException("別のロビーで作成された開始計画は使用できません");
+        }
+        if (plan.planSequence() != latestPlanSequence
+                || plan.participantRevision() != participantRevision
+                || !plan.participants().equals(participants())) {
+            throw new IllegalStateException("開始計画の作成後にロビーが変更されています");
+        }
+
+        // 仮台帳を再構築せず、準備処理が参照した同じインスタンスを正本にします。
+        confirmedGroups = plan.groups();
+        state = LobbyState.LOCKED;
+        return confirmedGroups;
+    }
+
+    /**
+     * ランタイム正本を一度も保存できなかった開始だけを取り消し、再試行可能にします。
+     *
+     * <p>呼び出し側は、初回チェックポイントが存在しないことを確認した場合に限り使用します。
+     * 別計画や古い計画では確定済みロビーを解除できません。</p>
+     *
+     * @param plan 直前に確定した、このロビーの最新開始計画
+     */
+    public synchronized void cancelCommittedStart(SharedSurvivalStartPlan plan) {
+        Objects.requireNonNull(plan, "plan");
+        if (state != LobbyState.LOCKED
+                || !plan.belongsTo(lobbyIdentity)
+                || plan.planSequence() != latestPlanSequence
+                || plan.participantRevision() != participantRevision
+                || confirmedGroups != plan.groups()) {
+            throw new IllegalStateException("現在の確定済み開始計画だけを取り消せます");
+        }
+        confirmedGroups = null;
+        state = LobbyState.WAITING;
+        // 同じ計画を再commitできないよう無効化し、再試行では必ずprepareStartし直します。
+        latestPlanSequence = -1L;
+    }
+
+    /**
+     * 開始計画の作成とコミットを連続実行する互換用ショートカットです。
      *
      * @param random グループのシャッフルに使う乱数生成器
      * @return 確定したグループ台帳
      * @throws IllegalStateException 既に確定済みの場合
-     * @throws IllegalArgumentException 参加人数が10〜20人でない場合
+     * @throws IllegalArgumentException 参加人数が2〜20人でない場合
      */
     public synchronized GroupRegistry confirmStart(RandomGenerator random) {
-        requireWaiting();
-        Objects.requireNonNull(random, "random");
-
-        // 割当に成功してから状態を更新し、人数不足などの失敗時は再試行可能にする。
-        List<PlayerGroup> groups = groupAllocator.allocate(participants(), random);
-        GroupRegistry registry = new GroupRegistry(groups);
-        confirmedGroups = registry;
-        state = LobbyState.LOCKED;
-        return registry;
+        return commitStart(prepareStart(random));
     }
 
     /**
@@ -127,6 +209,22 @@ public final class SharedSurvivalLobby {
             throw new IllegalStateException("グループはまだ確定していません");
         }
         return confirmedGroups.groups();
+    }
+
+    /**
+     * 開始確定時に生成したグループ正本を返します。
+     *
+     * <p>再構築した同値オブジェクトではなく、{@link #confirmStart(RandomGenerator)} が返した
+     * ものと同じインスタンスです。試合初期化後も所属判定の正本を一本化するために使用します。</p>
+     *
+     * @return 確定済みグループ正本
+     * @throws IllegalStateException 開始確定前の場合
+     */
+    public synchronized GroupRegistry confirmedGroupRegistry() {
+        if (confirmedGroups == null) {
+            throw new IllegalStateException("グループはまだ確定していません");
+        }
+        return confirmedGroups;
     }
 
     private void requireWaiting() {

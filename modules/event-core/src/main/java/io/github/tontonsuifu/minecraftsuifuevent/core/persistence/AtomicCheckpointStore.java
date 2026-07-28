@@ -42,9 +42,16 @@ public final class AtomicCheckpointStore {
 
     private final Path primaryPath;
     private final Path backupPath;
+    private final Path primaryTempPath;
+    private final Path backupTempPath;
     private final ReentrantLock writerLock;
+    private final DeleteOperation deleteOperation;
 
     public AtomicCheckpointStore(Path primaryPath) {
+        this(primaryPath, Files::deleteIfExists);
+    }
+
+    AtomicCheckpointStore(Path primaryPath, DeleteOperation deleteOperation) {
         Objects.requireNonNull(primaryPath, "primaryPath");
         this.primaryPath = primaryPath.toAbsolutePath().normalize();
         Path fileName = this.primaryPath.getFileName();
@@ -52,7 +59,10 @@ public final class AtomicCheckpointStore {
             throw new IllegalArgumentException("primaryPathにはファイル名が必要です");
         }
         this.backupPath = this.primaryPath.resolveSibling(fileName + ".bak");
+        this.primaryTempPath = this.primaryPath.resolveSibling(fileName + ".tmp");
+        this.backupTempPath = this.primaryPath.resolveSibling(fileName + ".bak.tmp");
         this.writerLock = WRITER_LOCKS.computeIfAbsent(this.primaryPath, ignored -> new ReentrantLock());
+        this.deleteOperation = Objects.requireNonNull(deleteOperation, "deleteOperation");
     }
 
     /**
@@ -96,6 +106,36 @@ public final class AtomicCheckpointStore {
         }
     }
 
+    /**
+     * 次ラウンド開始のため、管理対象のチェックポイントファイルだけを削除します。
+     *
+     * <p>一時ファイル、古いbackup、最新primaryの順でfail-fastに削除します。
+     * 途中で失敗しても最新primaryを可能な限り残し、古いACTIVE backupだけが
+     * 復旧対象になる状態を作りません。</p>
+     */
+    public void clear() throws IOException {
+        writerLock.lock();
+        try {
+            deleteOrThrow(primaryTempPath);
+            deleteOrThrow(backupTempPath);
+            deleteOrThrow(backupPath);
+            deleteOrThrow(primaryPath);
+        } finally {
+            writerLock.unlock();
+        }
+    }
+
+    private void deleteOrThrow(Path path) throws IOException {
+        try {
+            deleteOperation.deleteIfExists(path);
+        } catch (IOException exception) {
+            throw new IOException(
+                    "チェックポイントの削除に失敗しました: " + path,
+                    exception
+            );
+        }
+    }
+
     private CheckpointSaveResult saveUnlocked(byte[] payload, long generation) throws IOException {
         Path directory = primaryPath.getParent();
         if (directory == null) {
@@ -103,7 +143,7 @@ public final class AtomicCheckpointStore {
         }
         Files.createDirectories(directory);
 
-        Path primaryTemp = Files.createTempFile(directory, primaryPath.getFileName() + ".", ".tmp");
+        Path primaryTemp = prepareTemp(primaryTempPath);
         Path backupTemp = null;
         boolean allMovesAtomic = true;
         try {
@@ -111,7 +151,7 @@ public final class AtomicCheckpointStore {
 
             Optional<ValidatedEnvelope> oldPrimary = readValidated(primaryPath);
             if (oldPrimary.isPresent()) {
-                backupTemp = Files.createTempFile(directory, backupPath.getFileName() + ".", ".tmp");
+                backupTemp = prepareTemp(backupTempPath);
                 // 検証済み内容を再エンコードし、破損primaryをbackupへ昇格させないようにします。
                 ValidatedEnvelope old = oldPrimary.get();
                 writeAndForce(backupTemp, old.generation(), old.payload());
@@ -130,6 +170,11 @@ public final class AtomicCheckpointStore {
                 Files.deleteIfExists(backupTemp);
             }
         }
+    }
+
+    private static Path prepareTemp(Path path) throws IOException {
+        Files.deleteIfExists(path);
+        return Files.createFile(path);
     }
 
     private CheckpointLoadResult loadUnlocked() throws IOException {
@@ -274,5 +319,10 @@ public final class AtomicCheckpointStore {
         CheckpointLoadResult toLoadResult(CheckpointSource source) {
             return CheckpointLoadResult.loaded(generation, payload, source);
         }
+    }
+
+    @FunctionalInterface
+    interface DeleteOperation {
+        boolean deleteIfExists(Path path) throws IOException;
     }
 }

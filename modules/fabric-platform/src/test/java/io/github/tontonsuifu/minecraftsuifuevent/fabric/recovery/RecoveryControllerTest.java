@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,6 +46,207 @@ class RecoveryControllerTest {
 
         assertEquals(RecoveryRuntimeStatus.EMPTY, controller.status());
         assertFalse(controller.resume().success());
+    }
+
+    @Test
+    void 新規試合は初期checkpoint保存後にactivationして全時間から開始する() {
+        MemoryCodec codec = new MemoryCodec();
+        MutableClock clock = new MutableClock();
+        RecoveryController<String> controller = controller(codec, clock);
+        AtomicInteger activated = new AtomicInteger();
+        GameSessionId sessionId = GameSessionId.create();
+        SharedSurvivalCheckpoint<String> initial = checkpoint(
+                sessionId,
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        );
+        controller.initialize();
+        controller.installSnapshotSupplier((session, timer) -> {
+            throw new AssertionError("新規開始ではsnapshot supplierを呼び出しません");
+        });
+        controller.installActivation(state -> {
+            assertEquals(initial.sessionId(), state.sessionId());
+            assertEquals(initial, codec.latest);
+            assertEquals(GameState.WAITING, controller.session().orElseThrow().state());
+            assertTrue(controller.timer().orElseThrow().isPaused());
+            activated.incrementAndGet();
+        });
+
+        RecoveryCommandResult result = controller.startNewGame(initial);
+
+        assertTrue(result.success());
+        assertEquals(1, activated.get());
+        assertEquals(RecoveryRuntimeStatus.RUNNING, controller.status());
+        assertEquals(sessionId, controller.session().orElseThrow().id());
+        assertEquals(GameState.RUNNING, controller.session().orElseThrow().state());
+        assertFalse(controller.timer().orElseThrow().isPaused());
+        assertEquals(Duration.ofMinutes(90), controller.timer().orElseThrow().remaining());
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(Duration.ofMinutes(89), controller.timer().orElseThrow().remaining());
+    }
+
+    @Test
+    void 新規試合の初期保存失敗時はactivationせずEMPTYを維持する() {
+        MemoryCodec codec = new MemoryCodec();
+        codec.failEncode = true;
+        RecoveryController<String> controller = controller(codec, new MutableClock());
+        AtomicInteger activated = new AtomicInteger();
+        controller.initialize();
+        controller.installSnapshotSupplier((session, timer) -> {
+            throw new AssertionError("呼び出されません");
+        });
+        controller.installActivation(state -> activated.incrementAndGet());
+
+        RecoveryCommandResult result = controller.startNewGame(checkpoint(
+                GameSessionId.create(),
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        ));
+
+        assertFalse(result.success());
+        assertEquals(0, activated.get());
+        assertEquals(RecoveryRuntimeStatus.EMPTY, controller.status());
+        assertTrue(controller.session().isEmpty());
+        assertTrue(controller.timer().isEmpty());
+        assertTrue(controller.errorMessage().orElseThrow().contains("保存に失敗"));
+    }
+
+    @Test
+    void 新規試合のactivation失敗時は保存状態をRECOVERINGとしてresumeできる() {
+        MemoryCodec codec = new MemoryCodec();
+        MutableClock clock = new MutableClock();
+        RecoveryController<String> controller = controller(codec, clock);
+        AtomicInteger attempts = new AtomicInteger();
+        GameSessionId sessionId = GameSessionId.create();
+        SharedSurvivalCheckpoint<String> initial = checkpoint(
+                sessionId,
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        );
+        controller.initialize();
+        controller.installSnapshotSupplier((session, timer) -> initial);
+        controller.installActivation(state -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IOException("初回接続失敗");
+            }
+        });
+
+        assertFalse(controller.startNewGame(initial).success());
+        assertEquals(initial, codec.latest);
+        assertEquals(RecoveryRuntimeStatus.RECOVERING, controller.status());
+        assertEquals(GameState.RECOVERING, controller.session().orElseThrow().state());
+        assertEquals(sessionId, controller.session().orElseThrow().id());
+        assertTrue(controller.timer().orElseThrow().isPaused());
+        clock.advance(Duration.ofMinutes(10));
+        assertEquals(Duration.ofMinutes(90), controller.timer().orElseThrow().remaining());
+
+        assertTrue(controller.resume().success());
+        assertEquals(2, attempts.get());
+        assertEquals(RecoveryRuntimeStatus.RUNNING, controller.status());
+        assertEquals(GameState.RUNNING, controller.session().orElseThrow().state());
+    }
+
+    @Test
+    void snapshotSupplier未設定では新規試合を保存しない() {
+        MemoryCodec codec = new MemoryCodec();
+        RecoveryController<String> controller = controller(codec, new MutableClock());
+        AtomicInteger activated = new AtomicInteger();
+        controller.initialize();
+        controller.installActivation(state -> activated.incrementAndGet());
+
+        RecoveryCommandResult result = controller.startNewGame(checkpoint(
+                GameSessionId.create(),
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        ));
+
+        assertFalse(result.success());
+        assertTrue(result.message().contains("未設定"));
+        assertEquals(0, activated.get());
+        assertNull(codec.latest);
+        assertEquals(RecoveryRuntimeStatus.EMPTY, controller.status());
+    }
+
+    @Test
+    void 全時間でないcheckpointと二重開始を拒否する() {
+        MemoryCodec codec = new MemoryCodec();
+        RecoveryController<String> controller = controller(codec, new MutableClock());
+        AtomicInteger activated = new AtomicInteger();
+        controller.initialize();
+        controller.installSnapshotSupplier((session, timer) -> {
+            throw new AssertionError("呼び出されません");
+        });
+        controller.installActivation(state -> activated.incrementAndGet());
+
+        RecoveryCommandResult invalid = controller.startNewGame(checkpoint(
+                GameSessionId.create(),
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(89),
+                        false
+                )
+        ));
+        assertFalse(invalid.success());
+        assertEquals(RecoveryRuntimeStatus.EMPTY, controller.status());
+        assertEquals(0, activated.get());
+
+        SharedSurvivalCheckpoint<String> valid = checkpoint(
+                GameSessionId.create(),
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        );
+        assertTrue(controller.startNewGame(valid).success());
+        assertFalse(controller.startNewGame(valid).success());
+        assertEquals(1, activated.get());
+    }
+
+    @Test
+    void RECOVERINGとCORRUPTEDでは新規試合を拒否する() throws Exception {
+        SharedSurvivalCheckpoint<String> newGame = checkpoint(
+                GameSessionId.create(),
+                new GameTimerCheckpoint(
+                        Duration.ofMinutes(90),
+                        Duration.ofMinutes(90),
+                        false
+                )
+        );
+
+        RecoveryController<String> recovering =
+                controller(savedCheckpointCodec(), new MutableClock());
+        recovering.initialize();
+        recovering.installSnapshotSupplier((session, timer) -> newGame);
+        recovering.installActivation(state -> {
+            throw new AssertionError("RECOVERINGでは呼び出されません");
+        });
+        assertFalse(recovering.startNewGame(newGame).success());
+        assertEquals(RecoveryRuntimeStatus.RECOVERING, recovering.status());
+
+        MemoryCodec corruptedCodec = savedCheckpointCodec();
+        corruptedCodec.failDecode = true;
+        RecoveryController<String> corrupted =
+                controller(corruptedCodec, new MutableClock());
+        corrupted.initialize();
+        corrupted.installSnapshotSupplier((session, timer) -> newGame);
+        corrupted.installActivation(state -> {
+            throw new AssertionError("CORRUPTEDでは呼び出されません");
+        });
+        assertFalse(corrupted.startNewGame(newGame).success());
+        assertEquals(RecoveryRuntimeStatus.CORRUPTED, corrupted.status());
     }
 
     @Test
@@ -300,9 +502,13 @@ class RecoveryControllerTest {
             implements CheckpointCodec<SharedSurvivalCheckpoint<String>> {
         private SharedSurvivalCheckpoint<String> latest;
         private boolean failDecode;
+        private boolean failEncode;
 
         @Override
         public byte[] encode(SharedSurvivalCheckpoint<String> checkpoint) {
+            if (failEncode) {
+                throw new IllegalStateException("encode失敗");
+            }
             latest = checkpoint;
             return new byte[]{1};
         }

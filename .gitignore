@@ -3,6 +3,7 @@ build/
 **/build/
 run/
 *.log
+*.log.gz
 .idea/
 *.iml
 .vscode/

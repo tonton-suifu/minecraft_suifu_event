@@ -237,6 +237,20 @@ class SharedSurvivalCheckpointTest {
                 new EscapeRankingEntry(firstGroupId, 1, -1));
     }
 
+    @Test
+    void 既存生成はACTIVEでfinishedCopyは内容を保ったFINISHEDになる() {
+        SharedSurvivalCheckpoint<MutableItem> active = capture(List.of());
+
+        SharedSurvivalCheckpoint<MutableItem> finished = active.finishedCopy();
+
+        assertEquals(SharedSurvivalCheckpointPhase.ACTIVE, active.phase());
+        assertEquals(SharedSurvivalCheckpointPhase.FINISHED, finished.phase());
+        assertEquals(active.sessionId(), finished.sessionId());
+        assertEquals(active.timer(), finished.timer());
+        assertEquals(active.participants(), finished.participants());
+        assertEquals(active.groups(), finished.groups());
+    }
+
     private SharedSurvivalCheckpoint<MutableItem> capture(
             List<EscapeRankingEntry> ranking
     ) {

@@ -14,21 +14,22 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SharedSurvivalLobbyTest {
 
     @Test
-    @DisplayName("開始時の参加人数は10人以上20人以下だけを受け付ける")
+    @DisplayName("開始時の参加人数は2人以上20人以下だけを受け付ける")
     void validatesParticipantCountWhenConfirmingStart() {
-        SharedSurvivalLobby nine = lobbyWithParticipants(9);
-        assertThrows(IllegalArgumentException.class, () -> nine.confirmStart(new Random(1L)));
-        assertEquals(LobbyState.WAITING, nine.state());
+        SharedSurvivalLobby one = lobbyWithParticipants(1);
+        assertThrows(IllegalArgumentException.class, () -> one.confirmStart(new Random(1L)));
+        assertEquals(LobbyState.WAITING, one.state());
 
-        SharedSurvivalLobby ten = lobbyWithParticipants(10);
-        assertEquals(10, ten.confirmStart(new Random(1L)).participantCount());
-        assertEquals(LobbyState.LOCKED, ten.state());
+        SharedSurvivalLobby two = lobbyWithParticipants(2);
+        assertEquals(2, two.confirmStart(new Random(1L)).participantCount());
+        assertEquals(LobbyState.LOCKED, two.state());
 
         SharedSurvivalLobby twenty = lobbyWithParticipants(20);
         assertEquals(20, twenty.confirmStart(new Random(1L)).participantCount());
@@ -82,7 +83,7 @@ class SharedSurvivalLobbyTest {
     @Test
     @DisplayName("確定編成は2人または3人だけで全参加者を一度ずつ含む")
     void allocatesOnlyTwoOrThreePersonGroupsWithoutSingletons() {
-        for (int participantCount = 10; participantCount <= 20; participantCount++) {
+        for (int participantCount = 2; participantCount <= 20; participantCount++) {
             SharedSurvivalLobby lobby = lobbyWithParticipants(participantCount);
             GroupRegistry registry = lobby.confirmStart(new Random(participantCount));
             List<Participant> allocated = registry.groups().stream()
@@ -131,6 +132,125 @@ class SharedSurvivalLobbyTest {
         assertEquals(1, snapshot.size());
         assertThrows(UnsupportedOperationException.class,
                 () -> snapshot.add(participant(3, "参加者3")));
+    }
+
+    @Test
+    @DisplayName("開始計画を作成しただけではロビーをロックしない")
+    void prepareStartKeepsLobbyWaiting() {
+        SharedSurvivalLobby lobby = lobbyWithParticipants(10);
+
+        SharedSurvivalStartPlan plan = lobby.prepareStart(new Random(10L));
+
+        assertEquals(LobbyState.WAITING, lobby.state());
+        assertEquals(lobby.participants(), plan.participants());
+        assertEquals(10, plan.groups().participantCount());
+        assertThrows(IllegalStateException.class, lobby::confirmedGroupRegistry);
+        assertThrows(UnsupportedOperationException.class,
+                () -> plan.participants().add(participant(99, "追加")));
+    }
+
+    @Test
+    @DisplayName("prepare後に参加または退出が成功した計画は失効しWAITINGを維持する")
+    void rejectsPlanAfterParticipantMutation() {
+        SharedSurvivalLobby joinedLobby = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan beforeJoin = joinedLobby.prepareStart(new Random(11L));
+        joinedLobby.join(participant(11, "参加者11"));
+
+        assertThrows(IllegalStateException.class, () -> joinedLobby.commitStart(beforeJoin));
+        assertEquals(LobbyState.WAITING, joinedLobby.state());
+
+        SharedSurvivalLobby leftLobby = lobbyWithParticipants(10);
+        Participant removed = leftLobby.participants().getLast();
+        SharedSurvivalStartPlan beforeLeave = leftLobby.prepareStart(new Random(12L));
+        assertTrue(leftLobby.leave(removed.id()));
+        // 同じ参加者を同じ登録位置へ戻して一覧が同値になっても、revisionにより古い計画を拒否します。
+        leftLobby.join(removed);
+
+        assertEquals(beforeLeave.participants(), leftLobby.participants());
+        assertThrows(IllegalStateException.class, () -> leftLobby.commitStart(beforeLeave));
+        assertEquals(LobbyState.WAITING, leftLobby.state());
+    }
+
+    @Test
+    @DisplayName("別ロビーが作成した開始計画は使用できない")
+    void rejectsPlanFromAnotherLobby() {
+        SharedSurvivalLobby source = lobbyWithParticipants(10);
+        SharedSurvivalLobby target = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan foreignPlan = source.prepareStart(new Random(13L));
+
+        assertThrows(IllegalArgumentException.class, () -> target.commitStart(foreignPlan));
+        assertEquals(LobbyState.WAITING, target.state());
+    }
+
+    @Test
+    @DisplayName("新しいprepareが成功すると以前の開始計画は失効する")
+    void rejectsSupersededPlan() {
+        SharedSurvivalLobby lobby = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan oldPlan = lobby.prepareStart(new Random(14L));
+        SharedSurvivalStartPlan latestPlan = lobby.prepareStart(new Random(15L));
+
+        assertThrows(IllegalStateException.class, () -> lobby.commitStart(oldPlan));
+        assertEquals(LobbyState.WAITING, lobby.state());
+        assertSame(latestPlan.groups(), lobby.commitStart(latestPlan));
+    }
+
+    @Test
+    @DisplayName("commitした計画のGroupRegistryを再構築せず正本にする")
+    void commitsExactRegistryFromPlan() {
+        SharedSurvivalLobby lobby = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan plan = lobby.prepareStart(new Random(16L));
+
+        GroupRegistry committed = lobby.commitStart(plan);
+
+        assertSame(plan.groups(), committed);
+        assertSame(plan.groups(), lobby.confirmedGroupRegistry());
+        assertEquals(LobbyState.LOCKED, lobby.state());
+    }
+
+    @Test
+    @DisplayName("同じ開始計画の二重commitを拒否する")
+    void rejectsDoubleCommit() {
+        SharedSurvivalLobby lobby = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan plan = lobby.prepareStart(new Random(17L));
+        lobby.commitStart(plan);
+
+        assertThrows(IllegalStateException.class, () -> lobby.commitStart(plan));
+        assertEquals(LobbyState.LOCKED, lobby.state());
+        assertSame(plan.groups(), lobby.confirmedGroupRegistry());
+    }
+
+    @Test
+    @DisplayName("保存前失敗では確定した最新計画だけを取り消してWAITINGへ戻せる")
+    void cancelsOnlyCurrentCommittedPlan() {
+        SharedSurvivalLobby lobby = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan plan = lobby.prepareStart(new Random(18L));
+        lobby.commitStart(plan);
+
+        lobby.cancelCommittedStart(plan);
+
+        assertEquals(LobbyState.WAITING, lobby.state());
+        assertThrows(IllegalStateException.class, lobby::confirmedGroupRegistry);
+        assertThrows(IllegalStateException.class, () -> lobby.commitStart(plan));
+
+        SharedSurvivalStartPlan retried = lobby.prepareStart(new Random(19L));
+        assertSame(retried.groups(), lobby.commitStart(retried));
+    }
+
+    @Test
+    @DisplayName("別ロビーの計画では確定済みロビーを取り消せない")
+    void rejectsCancelFromAnotherLobby() {
+        SharedSurvivalLobby locked = lobbyWithParticipants(10);
+        SharedSurvivalStartPlan committed = locked.prepareStart(new Random(20L));
+        locked.commitStart(committed);
+        SharedSurvivalStartPlan foreign =
+                lobbyWithParticipants(10).prepareStart(new Random(21L));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> locked.cancelCommittedStart(foreign)
+        );
+        assertEquals(LobbyState.LOCKED, locked.state());
+        assertSame(committed.groups(), locked.confirmedGroupRegistry());
     }
 
     private static SharedSurvivalLobby lobbyWithParticipants(int count) {

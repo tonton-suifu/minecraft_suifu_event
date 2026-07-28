@@ -7,8 +7,10 @@ Fabric 1.21.4プロジェクトです。最初の企画はGAME-001「共有サ�
 
 1. `README.md`
 2. `docs/requirements/game-001-decisions.md`
-3. `docs/development/implementation-status.md`
-4. 変更対象モジュールのテスト
+3. `docs/architecture/minecraft-extension-technology-selection.md`
+4. `docs/operations/admin-operations-manual.md`
+5. `docs/development/implementation-status.md`
+6. 変更対象モジュールのテスト
 
 ## 変更してはいけない環境
 

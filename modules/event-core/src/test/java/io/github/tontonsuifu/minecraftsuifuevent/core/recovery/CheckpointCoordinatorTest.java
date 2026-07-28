@@ -169,6 +169,7 @@ class CheckpointCoordinatorTest {
         assertTrue(coordinator.isClosed());
         assertThrows(IllegalStateException.class, coordinator::loadForRecovery);
         assertThrows(IllegalStateException.class, () -> coordinator.save("late"));
+        assertThrows(IllegalStateException.class, coordinator::clear);
         assertThrows(IllegalStateException.class, coordinator::flush);
     }
 

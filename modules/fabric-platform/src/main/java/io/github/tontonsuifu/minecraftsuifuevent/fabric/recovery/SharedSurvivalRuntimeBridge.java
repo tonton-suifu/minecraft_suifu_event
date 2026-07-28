@@ -216,11 +216,27 @@ public final class SharedSurvivalRuntimeBridge
         if (activeOwner == this) {
             activeOwner = null;
         }
+        RuntimeException cleanupFailure = null;
         if (runtime != null) {
-            runtime.uninstall();
+            try {
+                runtime.uninstall();
+            } catch (RuntimeException failure) {
+                cleanupFailure = failure;
+            }
         }
         if (deathQueue != null) {
-            deathQueue.uninstall();
+            try {
+                deathQueue.uninstall();
+            } catch (RuntimeException failure) {
+                if (cleanupFailure == null) {
+                    cleanupFailure = failure;
+                } else {
+                    cleanupFailure.addSuppressed(failure);
+                }
+            }
+        }
+        if (cleanupFailure != null) {
+            throw cleanupFailure;
         }
     }
 

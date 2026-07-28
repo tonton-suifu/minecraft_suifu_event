@@ -131,4 +131,13 @@ class GameSessionTest {
         );
         assertEquals(GameState.RECOVERING, restored.state());
     }
+    @Test
+    void 終了済みセッションを直接復元できる() {
+        GameSessionId id = GameSessionId.create();
+
+        GameSession restored = GameSession.restoreFinished(id);
+
+        assertEquals(id, restored.id());
+        assertEquals(GameState.FINISHED, restored.state());
+    }
 }

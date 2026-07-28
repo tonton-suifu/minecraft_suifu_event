@@ -47,6 +47,16 @@ public final class GameSession {
     }
 
     /**
+     * 終了済みチェックポイントから、再開不能な終了状態を復元します。
+     *
+     * @param id 保存されていた試合ID
+     * @return FINISHED状態の試合
+     */
+    public static GameSession restoreFinished(GameSessionId id) {
+        return new GameSession(id, GameState.FINISHED);
+    }
+
+    /**
      * 試合IDを返す。
      *
      * @return 試合ID

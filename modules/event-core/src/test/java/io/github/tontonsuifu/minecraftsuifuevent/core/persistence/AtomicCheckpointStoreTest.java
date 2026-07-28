@@ -155,6 +155,82 @@ class AtomicCheckpointStoreTest {
         }
     }
 
+    @Test
+    void clearはprimaryとbackupと一時ファイルだけを削除する() throws IOException {
+        AtomicCheckpointStore store = store();
+        store.save(new byte[]{1});
+        store.save(new byte[]{2});
+        Path primaryTemp = temporaryDirectory.resolve("game.checkpoint.tmp");
+        Path backupTemp = temporaryDirectory.resolve("game.checkpoint.bak.tmp");
+        Path unrelated = temporaryDirectory.resolve("keep.txt");
+        Files.write(primaryTemp, new byte[]{3});
+        Files.write(backupTemp, new byte[]{4});
+        Files.write(unrelated, new byte[]{5});
+
+        store.clear();
+
+        assertFalse(Files.exists(primary()));
+        assertFalse(Files.exists(backup()));
+        assertFalse(Files.exists(primaryTemp));
+        assertFalse(Files.exists(backupTemp));
+        assertTrue(Files.exists(unrelated));
+        assertEquals(CheckpointLoadStatus.EMPTY, store.load().status());
+    }
+
+    @Test
+    void clearStopsBeforeCanonicalFilesWhenTempDeletionFails() throws IOException {
+        AtomicCheckpointStore normal = store();
+        normal.save(new byte[]{1});
+        normal.save(new byte[]{2});
+        Path primaryTemp = temporaryDirectory.resolve("game.checkpoint.tmp")
+                .toAbsolutePath()
+                .normalize();
+        Files.write(primaryTemp, new byte[]{9});
+        List<Path> attempted = new ArrayList<>();
+        AtomicCheckpointStore failing = new AtomicCheckpointStore(
+                primary(),
+                path -> {
+                    attempted.add(path);
+                    if (path.equals(primaryTemp)) {
+                        throw new IOException("injected temp failure");
+                    }
+                    return Files.deleteIfExists(path);
+                }
+        );
+
+        assertThrows(IOException.class, failing::clear);
+
+        assertEquals(List.of(primaryTemp), attempted);
+        CheckpointLoadResult loaded = normal.load();
+        assertEquals(CheckpointSource.PRIMARY, loaded.source().orElseThrow());
+        assertArrayEquals(new byte[]{2}, loaded.payload());
+    }
+
+    @Test
+    void clearKeepsNewestPrimaryWhenBackupDeletionFails() throws IOException {
+        AtomicCheckpointStore normal = store();
+        normal.save(new byte[]{1});
+        normal.save(new byte[]{2});
+        Path normalizedBackup = backup().toAbsolutePath().normalize();
+        AtomicCheckpointStore failing = new AtomicCheckpointStore(
+                primary(),
+                path -> {
+                    if (path.equals(normalizedBackup)) {
+                        throw new IOException("injected backup failure");
+                    }
+                    return Files.deleteIfExists(path);
+                }
+        );
+
+        assertThrows(IOException.class, failing::clear);
+
+        assertTrue(Files.exists(primary()));
+        assertTrue(Files.exists(backup()));
+        CheckpointLoadResult loaded = normal.load();
+        assertEquals(CheckpointSource.PRIMARY, loaded.source().orElseThrow());
+        assertArrayEquals(new byte[]{2}, loaded.payload());
+    }
+
     private AtomicCheckpointStore store() {
         return new AtomicCheckpointStore(primary());
     }

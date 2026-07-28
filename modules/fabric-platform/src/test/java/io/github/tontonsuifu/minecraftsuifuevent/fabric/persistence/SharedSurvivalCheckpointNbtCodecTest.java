@@ -11,6 +11,7 @@ import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.health.Hea
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.inventory.GroupInventoryRegistry;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.EscapeRankingEntry;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.SharedSurvivalCheckpoint;
+import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.recovery.SharedSurvivalCheckpointPhase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
@@ -219,6 +220,27 @@ class SharedSurvivalCheckpointNbtCodecTest {
         NbtList health = missingHealth.getList("health", NbtElement.COMPOUND_TYPE);
         health.remove(0);
         assertRejected(missingHealth);
+    }
+
+    @Test
+    void 終了段階を保存して復元する() {
+        SharedSurvivalCheckpoint<ItemStack> finished = checkpoint.finishedCopy();
+
+        SharedSurvivalCheckpoint<ItemStack> restored =
+                CODEC.decode(CODEC.encode(finished));
+
+        assertEquals(SharedSurvivalCheckpointPhase.FINISHED, restored.phase());
+    }
+
+    @Test
+    void 旧形式version1はACTIVEとして読み込む() {
+        NbtCompound legacy = readRoot(CODEC.encode(checkpoint));
+        legacy.putInt("formatVersion", SharedSurvivalCheckpointNbtCodec.LEGACY_FORMAT_VERSION);
+        legacy.remove("phase");
+
+        SharedSurvivalCheckpoint<ItemStack> restored = CODEC.decode(writeRoot(legacy));
+
+        assertEquals(SharedSurvivalCheckpointPhase.ACTIVE, restored.phase());
     }
 
     private static Participant participant(String uuid, String name) {
