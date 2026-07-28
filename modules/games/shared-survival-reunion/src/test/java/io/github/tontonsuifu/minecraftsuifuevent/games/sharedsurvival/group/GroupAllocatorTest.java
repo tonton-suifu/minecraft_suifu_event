@@ -21,9 +21,9 @@ class GroupAllocatorTest {
     private final GroupAllocator allocator = new GroupAllocator();
 
     @Test
-    @DisplayName("10〜20人を各1000seedで2人組と3人組へ重複・欠落なく編成する")
+    @DisplayName("2〜20人を各1000seedで2人組と3人組へ重複・欠落なく編成する")
     void allocatesEverySupportedCountForOneThousandSeeds() {
-        for (int participantCount = 10; participantCount <= 20; participantCount++) {
+        for (int participantCount = 2; participantCount <= 20; participantCount++) {
             List<Participant> participants = participants(participantCount);
             Set<ParticipantId> expected = participantIds(participants);
 
@@ -46,7 +46,7 @@ class GroupAllocatorTest {
     @Test
     @DisplayName("余り1は3+1ではなく2+2へ変換して3人組を最大化する")
     void avoidsSingletonByReplacingThreePlusOneWithTwoPlusTwo() {
-        for (int participantCount : List.of(10, 13, 16, 19)) {
+        for (int participantCount : List.of(4, 7, 10, 13, 16, 19)) {
             List<PlayerGroup> groups =
                     allocator.allocate(participants(participantCount), new Random(1234L));
             long twoPersonGroups = groups.stream()
@@ -87,12 +87,12 @@ class GroupAllocatorTest {
     @DisplayName("範囲外人数と重複UUIDを開始前に拒否する")
     void rejectsInvalidParticipants() {
         assertThrows(IllegalArgumentException.class,
-                () -> allocator.allocate(participants(9), new Random(1L)));
+                () -> allocator.allocate(participants(1), new Random(1L)));
         assertThrows(IllegalArgumentException.class,
                 () -> allocator.allocate(participants(21), new Random(1L)));
 
-        List<Participant> duplicated = new java.util.ArrayList<>(participants(10));
-        duplicated.set(9, new Participant(duplicated.get(0).id(), "別名"));
+        List<Participant> duplicated = new java.util.ArrayList<>(participants(2));
+        duplicated.set(1, new Participant(duplicated.get(0).id(), "別名"));
         assertThrows(IllegalArgumentException.class,
                 () -> allocator.allocate(duplicated, new Random(1L)));
     }

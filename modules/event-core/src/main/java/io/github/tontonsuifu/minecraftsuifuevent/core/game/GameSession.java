@@ -25,8 +25,35 @@ public final class GameSession {
      * @param id 試合ID
      */
     public GameSession(GameSessionId id) {
+        this(id, GameState.WAITING);
+    }
+
+    private GameSession(GameSessionId id, GameState initialState) {
         this.id = Objects.requireNonNull(id, "id");
-        this.state = GameState.WAITING;
+        this.state = Objects.requireNonNull(initialState, "initialState");
+    }
+
+    /**
+     * 保存済みチェックポイントから復旧する試合を生成する。
+     *
+     * <p>通常のコンストラクタと分離することで、チェックポイントのない新規試合が
+     * 誤って復旧待機状態になることを防ぐ。生成後は管理者が再開またはリセットを選ぶ。</p>
+     *
+     * @param id 保存されていた試合ID
+     * @return 復旧待機状態の試合
+     */
+    public static GameSession restoreForRecovery(GameSessionId id) {
+        return new GameSession(id, GameState.RECOVERING);
+    }
+
+    /**
+     * 終了済みチェックポイントから、再開不能な終了状態を復元します。
+     *
+     * @param id 保存されていた試合ID
+     * @return FINISHED状態の試合
+     */
+    public static GameSession restoreFinished(GameSessionId id) {
+        return new GameSession(id, GameState.FINISHED);
     }
 
     /**

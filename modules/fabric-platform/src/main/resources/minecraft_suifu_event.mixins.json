@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "io.github.tontonsuifu.minecraftsuifuevent.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "LivingEntityHealthMixin",
+    "PlayerManagerHealthMixin",
+    "ServerPlayerEntityDeathMixin",
+    "ServerPlayNetworkHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
