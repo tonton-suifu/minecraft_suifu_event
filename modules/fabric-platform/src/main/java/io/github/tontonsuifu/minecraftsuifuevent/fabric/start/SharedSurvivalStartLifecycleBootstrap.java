@@ -1,6 +1,7 @@
 package io.github.tontonsuifu.minecraftsuifuevent.fabric.start;
 
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.lobby.FabricLobbyCommandRegistrar;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.EventWorldBorderSettings;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
 
@@ -62,6 +63,7 @@ public final class SharedSurvivalStartLifecycleBootstrap {
             return;
         }
         FabricLobbyCommandRegistrar.clearStartRequestHandler(installedHandler);
+        EventWorldBorderSettings.clear(server);
         installedHandler = null;
         boundServer = null;
     }

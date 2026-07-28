@@ -20,10 +20,10 @@
 | RCV-01 | RECOVERING状態・残り時間復元 | 再起動復旧 | 実装済み | JUnit |
 | RCV-02 | 試合全体チェックポイント・原子的保存 | 再起動復旧 | 実装済み | JUnit |
 | RCV-03 | `/event resume`と20tick定期保存 | 再起動復旧 | 実装済み | JUnit・Fabricコンパイル |
-| HLT-01 | 共有体力正本・直列化 | 体力 | 実装済み | JUnit |
+| HLT-01 | 共有体力正本・直列化・同tick回復の1回集約 | 体力 | 実装済み | JUnit・Fabricコンパイル |
 | HLT-02 | グループ死亡・死亡待ち | 死亡 | 実装済み | JUnit |
 | HLT-03 | kill・respawn・再配置キュー | 死亡 | 実装済み | JUnit・Fabricコンパイル |
-| SPN-01 | 型付き1000×1000設定・WorldBorder内の安全地点探索 | 配置 | 実装済み | JUnit・Fabricコンパイル |
+| SPN-01 | 地表限定の安全地点探索・観戦地点中心のWorldBorder設定 | 配置 | 実装済み | JUnit・Fabricコンパイル |
 | PLT-INV-01 | Fabric共有在庫アダプター | 共有在庫 | 技術検証済み | コンパイル・MODロード |
 | PLT-HLT-01 | setHealth・onDeath・joinフック | 体力・死亡 | 技術検証済み | JUnit・Mixin AP |
 | PLT-RCV-01 | 試合全体NBT変換 | 再起動復旧 | 実装済み | JUnit・Fabricコンパイル |

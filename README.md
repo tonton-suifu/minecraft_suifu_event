@@ -87,10 +87,15 @@ Gradle Wrapperを生成した後、次を実行します。
 | `/event join` / `/event leave` / `/event lobby status` | プレイヤー | 開始前ロビー |
 | `/event admin lobby` / `/event admin groups` | OP | 参加者・グループ確認 |
 | `/event admin add <player\|all>` | OP/コンソール | オンライン参加者をロビーへ追加 |
+| `/event admin border here <size>` | スペクテイター中のOP | 現在地を中心に次試合の正方形WorldBorderを設定 |
 | `/event start shared-survival-reunion` | OP | 2〜20人の試合開始 |
 | `/event status` / `/event resume` | OP | 復旧状態の確認・再開 |
 | `/event escape` | プレイヤー | 半径5ブロックでのグループ脱出 |
 | `/event reset` | OP | `FINISHED`試合を消去して次ラウンドへ移行 |
+
+`/event admin border here 1000` は、試合開始前にスペクテイターで陸地を探索してから
+実行する。実行地点を中心とする1000×1000の範囲が次試合のWorldBorderと安全スポーン
+探索範囲になる。試合中・復旧中には変更できない。
 
 ## ドキュメント
 

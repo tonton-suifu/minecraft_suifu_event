@@ -4,6 +4,7 @@ import io.github.tontonsuifu.minecraftsuifuevent.core.participant.ParticipantId;
 import io.github.tontonsuifu.minecraftsuifuevent.core.admin.AdminView;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.SharedSurvivalRuntimeContext;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.SharedSurvivalEventConfig;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.EventWorldBorderSettings;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.death.QueuedGroupDeathHandler;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.RandomSafeSpawnLocator;
 import io.github.tontonsuifu.minecraftsuifuevent.fabric.spawn.SpawnSearchConfig;
@@ -103,7 +104,8 @@ public final class SharedSurvivalRecoveryBootstrap {
                                 // オーバーワールドのイベント範囲へ再配置します。
                                 (player, groupId, transactionId) ->
                                         Optional.ofNullable(server.getOverworld()),
-                                SharedSurvivalEventConfig.defaults()
+                                () -> EventWorldBorderSettings.forServer(server)
+                                        .currentConfig()
                                         .spawnSearchConfig(),
                                 new Random()
                         )

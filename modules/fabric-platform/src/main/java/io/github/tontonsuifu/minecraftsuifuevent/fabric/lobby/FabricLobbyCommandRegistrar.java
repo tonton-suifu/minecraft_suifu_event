@@ -4,6 +4,8 @@ import com.mojang.brigadier.Command;
 import io.github.tontonsuifu.minecraftsuifuevent.core.participant.Participant;
 import io.github.tontonsuifu.minecraftsuifuevent.core.participant.ParticipantId;
 import io.github.tontonsuifu.minecraftsuifuevent.games.sharedsurvival.lobby.SharedSurvivalLobby;
+import io.github.tontonsuifu.minecraftsuifuevent.fabric.game.EventWorldBorderSettings;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.command.argument.EntityArgumentType;
@@ -81,6 +83,21 @@ public final class FabricLobbyCommandRegistrar {
                                                                         "player"
                                                                 )
                                                         )))))
+                                        .then(CommandManager.literal("border")
+                                                .then(CommandManager.literal("here")
+                                                        .then(CommandManager.argument(
+                                                                        "size",
+                                                                        IntegerArgumentType.integer(
+                                                                                EventWorldBorderSettings.MINIMUM_SIZE,
+                                                                                EventWorldBorderSettings.MAXIMUM_SIZE
+                                                                        ))
+                                                                .executes(context -> adminBorderHere(
+                                                                        context.getSource(),
+                                                                        IntegerArgumentType.getInteger(
+                                                                                context,
+                                                                                "size"
+                                                                        )
+                                                                )))))
                                 .then(CommandManager.literal("start")
                                         .requires(source ->
                                                 source.hasPermissionLevel(2))
@@ -269,6 +286,47 @@ public final class FabricLobbyCommandRegistrar {
                 coordinator.adminAddAll(onlineParticipants(source.getServer())),
                 false
         );
+    }
+
+    /** スペクテイター中のOP位置を、次の試合のWorldBorder中心として保存します。 */
+    private static synchronized int adminBorderHere(
+            ServerCommandSource source,
+            int size
+    ) {
+        LobbyCommandCoordinator coordinator = coordinator(source);
+        if (coordinator == null) {
+            return 0;
+        }
+        if (!coordinator.isWaitingForParticipants()) {
+            source.sendError(Text.literal(
+                    "試合開始後または復旧中はWorldBorderを変更できません。"
+            ));
+            return 0;
+        }
+        ServerPlayerEntity player = source.getPlayer();
+        if (player == null) {
+            source.sendError(Text.literal(
+                    "WorldBorderの中心はスペクテイター中のOPだけが設定できます。"
+            ));
+            return 0;
+        }
+        try {
+            var config = EventWorldBorderSettings.forServer(source.getServer())
+                    .configureHere(player, size);
+            source.sendFeedback(
+                    () -> Text.literal(
+                            "次の試合のWorldBorderを中心 ("
+                                    + config.centerX() + ", " + config.centerZ()
+                                    + ")、辺長" + config.borderSize()
+                                    + "へ設定しました。"
+                    ),
+                    true
+            );
+            return Command.SINGLE_SUCCESS;
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            source.sendError(Text.literal(exception.getMessage()));
+            return 0;
+        }
     }
 
     private static synchronized int start(ServerCommandSource source) {

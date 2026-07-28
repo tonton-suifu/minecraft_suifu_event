@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
+import java.util.function.Supplier;
 
 /**
  * Minecraft 1.21.4のワールド情報を使って安全な再配置先を有限探索します。
@@ -29,7 +30,7 @@ import java.util.random.RandomGenerator;
  */
 public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
     private final SpawnWorldProvider worldProvider;
-    private final SpawnSearchConfig config;
+    private final Supplier<SpawnSearchConfig> configSupplier;
     private final RandomGenerator random;
 
     public RandomSafeSpawnLocator(
@@ -37,8 +38,17 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
             SpawnSearchConfig config,
             RandomGenerator random
     ) {
+        this(worldProvider, () -> config, random);
+    }
+
+    /** 実行時に変更できるイベント範囲を参照するための構築子です。 */
+    public RandomSafeSpawnLocator(
+            SpawnWorldProvider worldProvider,
+            Supplier<SpawnSearchConfig> configSupplier,
+            RandomGenerator random
+    ) {
         this.worldProvider = Objects.requireNonNull(worldProvider, "worldProvider");
-        this.config = Objects.requireNonNull(config, "config");
+        this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
         this.random = Objects.requireNonNull(random, "random");
     }
 
@@ -54,6 +64,10 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
         Objects.requireNonNull(transactionId, "transactionId");
         Set<ReservedSpawnLocation> reservations =
                 Set.copyOf(Objects.requireNonNull(reservedLocations, "reservedLocations"));
+        SpawnSearchConfig config = Objects.requireNonNull(
+                configSupplier.get(),
+                "configSupplier returned null"
+        );
 
         Optional<ServerWorld> selected =
                 worldProvider.selectWorld(player, groupId, transactionId);
@@ -76,7 +90,14 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
             int z = randomCoordinate(bounds.minimumZ(), bounds.widthZ());
             int heightmapY =
                     world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
-            Optional<BlockPos> safe = findSafeY(world, x, heightmapY, z, reservations);
+            Optional<BlockPos> safe = findSurfaceSpawn(
+                    world,
+                    x,
+                    heightmapY,
+                    z,
+                    reservations,
+                    config
+            );
             if (safe.isPresent()) {
                 return Optional.of(new SafeSpawnDestination(
                         world,
@@ -89,25 +110,20 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
         return Optional.empty();
     }
 
-    private Optional<BlockPos> findSafeY(
+    private Optional<BlockPos> findSurfaceSpawn(
             ServerWorld world,
             int x,
-            int startY,
+            int surfaceFeetY,
             int z,
-            Set<ReservedSpawnLocation> reservations
+            Set<ReservedSpawnLocation> reservations,
+            SpawnSearchConfig config
     ) {
-        // Heightmapを最優先し、その後は下、上の順で距離を1ずつ広げます。
-        for (int distance = 0; distance <= config.verticalSearchRadius(); distance++) {
-            int lowerY = startY - distance;
-            if (isSafe(world, new BlockPos(x, lowerY, z), reservations)) {
-                return Optional.of(new BlockPos(x, lowerY, z));
-            }
-            if (distance > 0) {
-                int upperY = startY + distance;
-                if (isSafe(world, new BlockPos(x, upperY, z), reservations)) {
-                    return Optional.of(new BlockPos(x, upperY, z));
-                }
-            }
+        // getTopYは地表の最上段ブロックの1つ上、つまりバニラの地表スポーンに
+        // 必要な足元Yを返す。地下方向まで探索すると、洞窟の空洞を「安全」と誤認して
+        // 地中へ再配置してしまうため、地表候補だけを採用する。
+        BlockPos surface = new BlockPos(x, surfaceFeetY, z);
+        if (isSafe(world, surface, reservations, config)) {
+            return Optional.of(surface);
         }
         return Optional.empty();
     }
@@ -115,7 +131,8 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
     private boolean isSafe(
             ServerWorld world,
             BlockPos feet,
-            Set<ReservedSpawnLocation> reservations
+            Set<ReservedSpawnLocation> reservations,
+            SpawnSearchConfig config
     ) {
         if (feet.getY() <= world.getBottomY()
                 || feet.getY() >= world.getTopYInclusive()) {
@@ -125,7 +142,8 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
         if (!world.getWorldBorder().contains(center)) {
             return false;
         }
-        if (!farEnoughFromReservations(world.getRegistryKey(), feet, reservations)) {
+        if (!farEnoughFromReservations(
+                world.getRegistryKey(), feet, reservations, config)) {
             return false;
         }
 
@@ -153,7 +171,8 @@ public final class RandomSafeSpawnLocator implements SafeSpawnLocator {
     private boolean farEnoughFromReservations(
             RegistryKey<World> worldKey,
             BlockPos candidate,
-            Set<ReservedSpawnLocation> reservations
+            Set<ReservedSpawnLocation> reservations,
+            SpawnSearchConfig config
     ) {
         double minimumSquared = config.minimumReservationDistance()
                 * config.minimumReservationDistance();

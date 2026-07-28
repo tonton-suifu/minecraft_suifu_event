@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,7 +51,7 @@ public final class FabricSharedSurvivalStartHandler implements StartRequestHandl
     private final SafeSpawnLocator spawnLocator;
     private final NewGameRuntimeStarter runtimeStarter;
     private final RandomGenerator random;
-    private final SharedSurvivalEventConfig eventConfig;
+    private final Supplier<SharedSurvivalEventConfig> eventConfigSupplier;
     private final SharedSurvivalGameInitializer initializer =
             new SharedSurvivalGameInitializer();
 
@@ -61,11 +62,25 @@ public final class FabricSharedSurvivalStartHandler implements StartRequestHandl
             RandomGenerator random,
             SharedSurvivalEventConfig eventConfig
     ) {
+        this(server, spawnLocator, runtimeStarter, random, () -> eventConfig);
+    }
+
+    /** 次回開始前に変更できるイベント範囲を参照する構築子です。 */
+    public FabricSharedSurvivalStartHandler(
+            MinecraftServer server,
+            SafeSpawnLocator spawnLocator,
+            NewGameRuntimeStarter runtimeStarter,
+            RandomGenerator random,
+            Supplier<SharedSurvivalEventConfig> eventConfigSupplier
+    ) {
         this.server = Objects.requireNonNull(server, "server");
         this.spawnLocator = Objects.requireNonNull(spawnLocator, "spawnLocator");
         this.runtimeStarter = Objects.requireNonNull(runtimeStarter, "runtimeStarter");
         this.random = Objects.requireNonNull(random, "random");
-        this.eventConfig = Objects.requireNonNull(eventConfig, "eventConfig");
+        this.eventConfigSupplier = Objects.requireNonNull(
+                eventConfigSupplier,
+                "eventConfigSupplier"
+        );
     }
 
     @Override
@@ -301,6 +316,10 @@ public final class FabricSharedSurvivalStartHandler implements StartRequestHandl
     }
 
     private void configureEventWorld(ServerWorld world) {
+        SharedSurvivalEventConfig eventConfig = Objects.requireNonNull(
+                eventConfigSupplier.get(),
+                "eventConfigSupplier returned null"
+        );
         WorldBorder border = world.getWorldBorder();
         border.setCenter(eventConfig.centerX(), eventConfig.centerZ());
         border.setSize(eventConfig.borderSize());
