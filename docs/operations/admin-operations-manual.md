@@ -38,11 +38,15 @@ fabric-platform-0.1.0-SNAPSHOT.jar
 
 ### 開発サーバー
 
-リポジトリの日本語を含むパスではGradleが不安定になる場合があるため、一時ドライブ`S:`を使います。既に`S:`が別用途なら別の未使用ドライブ文字へ読み替え、作業後に割当を外します。
+開発サーバーは、MODをビルドしてリポジトリ内のテスト用ワールドで起動するための環境です。本番Fabricサーバーや既存Paperサーバーを変更しません。
 
-```powershell
-subst S: "C:\Users\yotty\OneDrive\ドキュメント\マイクラのライトマチカ\minecraft_suifu_event"
-```
+**毎回必要なのは、サーバーを起動するときの`runServer`だけです。** すでにサーバーが起動中なら、同じコマンドをもう一度実行しません。
+
+> 先に確認: Paperサーバーが起動中なら、Paperコンソールで`stop`を実行して停止する。Paperと開発Fabricサーバーは、どちらも通常25565番ポートを使うため同時に起動できません。
+
+#### 最短の起動手順
+
+`S:`がすでに作成済みなら、次だけ実行する。
 
 ```powershell
 Set-Location S:\
@@ -52,12 +56,42 @@ Set-Location S:\
 .\gradlew.bat --no-problems-report :fabric-platform:runServer
 ```
 
-起動完了後、同じPCからMinecraft Java 1.21.4で`localhost:25565`へ接続します。この開発環境では、接続確認時にポート25565、Fabric Loader、Fabric API、GAME-001 MODのロードを確認済みです。実行時の稼働状態はサーバーコンソールで確認してください。管理者アカウント`TonTon_1234`はホワイトリスト・OP登録済みです。
+`Done`が表示されたら、Minecraft Java 1.21.4から`localhost:25565`へ接続する。
 
-サーバーを停止してプロンプトへ戻った後だけ、必要に応じて割当を解除します。
+#### `S:`がない場合・PC再起動後・Gradleが日本語パスで失敗する場合
+
+次を**そのPCのログイン後に一度だけ**実行して、リポジトリを短い一時ドライブ`S:`として見せる。ファイルのコピー・移動は行わない。
+
+```powershell
+subst S: "C:\Users\yotty\OneDrive\ドキュメント\マイクラのライトマチカ\minecraft_suifu_event"
+```
+
+続けて「最短の起動手順」を実行する。
+
+`subst S:`はPCを再起動すると消える。手動で消す必要はなく、消したい場合だけ次を実行する。
 
 ```powershell
 subst S: /D
+```
+
+#### 停止
+
+開発サーバーを起動している画面で、次を入力する。PowerShellのウィンドウを閉じて停止しない。
+
+```text
+stop
+```
+
+起動完了後、同じPCからMinecraft Java 1.21.4で`localhost:25565`へ接続する。この開発環境では、接続確認時にポート25565、Fabric Loader、Fabric API、GAME-001 MODのロードを確認済みです。実行時の稼働状態はサーバーコンソールで確認する。管理者アカウント`TonTon_1234`はホワイトリスト・OP登録済み。
+
+#### 開発時の最小確認
+
+1. 開発サーバーへ接続する。
+2. OPで`/event status`を実行し、`EMPTY`または想定した状態であることを確認する。
+3. 今回のボーダー機能を試す場合は、スペクテイターで陸地へ移動してから次を実行する。
+
+```text
+/event admin border here 1000
 ```
 
 ### 本番Fabricサーバー
