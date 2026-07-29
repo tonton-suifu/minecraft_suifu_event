@@ -5,6 +5,7 @@
   "mixins": [
     "LivingEntityHealthMixin",
     "PlayerManagerHealthMixin",
+    "PlayerManagerNotificationMixin",
     "ServerPlayerEntityDeathMixin",
     "ServerPlayNetworkHandlerMixin"
   ],

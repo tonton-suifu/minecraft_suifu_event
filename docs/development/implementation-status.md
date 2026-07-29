@@ -37,6 +37,11 @@
 | CMP-03 | 全組脱出・90分時間切れ・終了保存 | 試合終了 | 実装済み | JUnit・Fabricコンパイル |
 | RST-01 | `FINISHED`永続化・観戦復元・`/event reset` | 第2戦・第3戦 | 実装済み | JUnit・Fabricコンパイル |
 
+## 情報秘匿の実装
+
+- `SEC-01`: 試合が`RUNNING`の間だけ、死亡メッセージ（`death.*`）と実績達成メッセージ（`chat.type.advancement.*`）の全体通知を抑止する。
+- 通常チャット、管理メッセージ、試合終了後の通知は抑止しない。判定はJUnit、Minecraftへの接続は`PlayerManager.broadcast`へのFabric Mixinで行う。
+
 ## 現在の検証結果
 
 - Java: Temurin 21.0.11
