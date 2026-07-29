@@ -102,6 +102,7 @@ Gradle Wrapperを生成した後、次を実行します。
 - [開発者・AI向けガイド](AGENTS.md)
 - [GAME-001の決定事項](docs/requirements/game-001-decisions.md)
 - [Minecraft企画の技術選定ガイド](docs/architecture/minecraft-extension-technology-selection.md)
+- [企画候補台帳と次の企画の構成](docs/planning/README.md)
 - [実装状況と次のレビューゲート](docs/development/implementation-status.md)
 - [GAME-001の進捗と残時間](docs/development/game-001-progress-report.md)
 - [GAME-001管理者運用マニュアル](docs/operations/admin-operations-manual.md)
